@@ -1,0 +1,28 @@
+# Installs go-anything from this bucket on Windows and compares its version with the manifest.
+name: install-check
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/install-check.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-RestMethod https://get.scoop.sh -OutFile install.ps1
+          ./install.ps1 -RunAsAdmin
+          $env:PATH = "$HOME\scoop\shims;$env:PATH"
+          scoop bucket add boracomet https://github.com/boracomet/scoop-bucket
+          scoop install go-anything
+          $want = "go-anything " + (Get-Content bucket/go-anything.json | ConvertFrom-Json).version
+          $got = (go-anything --version | Out-String).Trim()
+          if ($got -ne $want) { throw "installed '$got', the manifest says '$want'" }
+          $got
