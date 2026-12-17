@@ -1,0 +1,43 @@
+# Keeps bucket/go-anything.json at the latest release of boracomet/go-anything. It runs in this
+# repository, so the built-in token is enough: no secret is needed.
+name: go-anything
+
+on:
+  schedule:
+    - cron: "27 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: go-anything
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: boracomet/go-anything
+        run: |
+          set -eu
+          tag=$(gh release view --repo "$SOURCE" --json tagName --jq .tagName)
+          echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "unexpected tag: $tag" >&2; exit 1; }
+          work=$(mktemp -d)
+          gh release download "$tag" --repo "$SOURCE" --pattern SHA256SUMS --dir "$work"
+          gh api -H "Accept: application/vnd.github.raw" "repos/$SOURCE/contents/scripts/scoop-manifest.sh?ref=$tag" > "$work/manifest.sh"
+          sh "$work/manifest.sh" "${tag#v}" "$work/SHA256SUMS" > "$work/go-anything.json"
+          jq -e .version "$work/go-anything.json"
+          mkdir -p bucket
+          cp "$work/go-anything.json" bucket/go-anything.json
+          git add bucket/go-anything.json
+          if git diff --cached --quiet; then
+            echo "bucket/go-anything.json is already at $tag"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "go-anything ${tag#v}"
+          git push
